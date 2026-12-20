@@ -1,0 +1,17 @@
+# Resultados de ejecución de k6 (evitar subir archivos pesados o crudos)
+results/*.json
+results/*.csv
+results/*.png
+results/*.svg
+!results/.gitkeep
+
+# Variables de entorno locales
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Sistema operativo
+.DS_Store
