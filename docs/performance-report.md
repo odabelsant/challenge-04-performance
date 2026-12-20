@@ -1,6 +1,6 @@
 # Reporte Técnico de Performance
 
-> Generado automáticamente el `2026-12-20 05:23:44 UTC` a partir de datos reales en `results/summary-smoke.json`.
+> Generado automáticamente el `2026-12-20 05:28:51 UTC` a partir de datos reales en `results/summary-smoke.json`.
 
 > **ALCANCE:** Estos resultados corresponden exclusivamente al **smoke test controlado** (2 VUs × 2 iteraciones = 4 solicitudes). **NO representan ni deben extrapolarse** al perfil de carga completa (100 VUs durante 25 minutos).
 
@@ -13,7 +13,7 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 - **URL base ejecutada:** `https://fakestoreapi.com`
 - **Endpoint:** `GET /products/{ID}`
 - **Perfil ejecutado:** `smoke` (`per-vu-iterations`)
-- **Fecha de ejecución registrada:** `2026-12-20T05:23:40.921Z`
+- **Fecha de ejecución registrada:** `2026-12-20T05:28:26.396Z`
 
 ## 3. Herramienta y versión
 
@@ -41,7 +41,7 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 ### A. Perfil ejecutado en este reporte (`smoke`)
 - **Executor:** `per-vu-iterations`
 - **VUs máximos observados:** `2`
-- **Startup delay (`startup_delay_seconds`):** `2` registros (min `7.03 s`, avg `7.20 s`, max `7.37 s`).
+- **Startup delay (`startup_delay_seconds`):** `2` registros (min `6.02 s`, avg `6.90 s`, max `7.78 s`).
 
 ### B. Perfil obligatorio de carga completa (NO ejecutado contra servicio público)
 - **Executor:** `ramping-vus` (`startVUs: 0`)
@@ -57,11 +57,11 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 | Categoría | Métrica | Valor observado |
 |---|---|---|
 | Carga | Total de solicitudes (`http_reqs`) | 4 |
-| Carga | Requests per second (`http_reqs.rate`) | 0.44 req/s |
+| Carga | Requests per second (`http_reqs.rate`) | 0.46 req/s |
 | Carga | Iteraciones (`iterations`) | 4 |
 | Carga | VUs máximos (`vus_max`) | 2 |
 | Startup | Registros `startup_delay_seconds` | 2 (esperado = VUs iniciados) |
-| Carga | Datos recibidos (`data_received`) | 11.92 KB |
+| Carga | Datos recibidos (`data_received`) | 11.50 KB |
 | Carga | Datos enviados (`data_sent`) | 3.60 KB |
 | Calidad | Solicitudes exitosas (`request_success_rate`) | 100.00% |
 | Calidad | Tasa de error HTTP (`http_req_failed`) | 0.00% |
@@ -80,17 +80,17 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 
 | Estadístico | Valor observado (`http_req_duration`) |
 |---|---|
-| Average (`avg`) | 285.81 ms |
-| Mediana / p50 (`p(50)`) | 229.23 ms |
-| p90 (`p(90)`) | 450.53 ms |
-| p95 (`p(95)`) | 490.08 ms |
-| p99 (`p(99)`) | 521.72 ms |
-| Máximo (`max`) | 529.63 ms |
+| Average (`avg`) | 395.36 ms |
+| Mediana / p50 (`p(50)`) | 371.05 ms |
+| p90 (`p(90)`) | 627.44 ms |
+| p95 (`p(95)`) | 644.11 ms |
+| p99 (`p(99)`) | 657.45 ms |
+| Máximo (`max`) | 660.78 ms |
 
 ## 9. Análisis de throughput
 
-- **Tasa promedio de solicitudes:** 0.44 req/s sobre 4 peticiones totales.
-- **Tráfico transferido:** 11.92 KB recibidos y 3.60 KB enviados.
+- **Tasa promedio de solicitudes:** 0.46 req/s sobre 4 peticiones totales.
+- **Tráfico transferido:** 11.50 KB recibidos y 3.60 KB enviados.
 
 ## 10. Tasa de errores
 
