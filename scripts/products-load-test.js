@@ -7,7 +7,7 @@ import { Counter, Rate, Trend } from 'k6/metrics';
  * Carga y valida el dataset externo una sola vez en memoria compartida (SharedArray).
  * Todos los VUs leen de esta estructura sin duplicar el archivo en memoria.
  */
-const DATASET_PATH = '../data/product-ids.json';
+const DATASET_PATH = __ENV.DATASET_PATH || '../data/product-ids.json';
 const EXPECTED_COUNT = 19;
 const MIN_ID = 1;
 const MAX_ID = 19;
@@ -31,7 +31,7 @@ const productIds = new SharedArray('productIds', function () {
     throw new Error(`JSON inválido en '${DATASET_PATH}': ${err.message}`);
   }
 
-  if (!parsed || !Array.isArray(parsed.productIds)) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.productIds)) {
     throw new Error(`El archivo '${DATASET_PATH}' debe contener un arreglo 'productIds'.`);
   }
 
@@ -82,10 +82,12 @@ if (TEST_PROFILE !== 'smoke' && TEST_PROFILE !== 'load') {
   throw new Error(`TEST_PROFILE inválido: '${TEST_PROFILE}'. Valores válidos: 'smoke' | 'load'.`);
 }
 
-// Métricas personalizadas (solo donde aportan valor adicional a las métricas nativas de k6)
+// Métricas personalizadas (mutuamente excluyentes para errores y trazabilidad de startup delay)
 const requestSuccessRate = new Rate('request_success_rate');
 const httpErrors = new Counter('http_errors');
 const connectionErrors = new Counter('connection_errors');
+const invalidJsonErrors = new Counter('invalid_json_errors');
+const functionalValidationFailures = new Counter('functional_validation_failures');
 const startupDelaySeconds = new Trend('startup_delay_seconds');
 
 /**
@@ -151,10 +153,14 @@ const scenarios =
         },
       }
     : {
+        // Smoke test controlado: 2 VUs x 2 iteraciones = 4 peticiones totales.
+        // Permite validar múltiples iteraciones por VU y confirmar que startup delay
+        // ocurre exactamente una vez por VU sin generar tráfico innecesario.
         products_smoke_test: {
-          executor: 'constant-vus',
+          executor: 'per-vu-iterations',
           vus: 2,
-          duration: '15s',
+          iterations: 2,
+          maxDuration: '60s',
         },
       };
 
@@ -169,6 +175,18 @@ export const options = {
 // Variable de estado por VU: en k6 cada VU posee su propio contexto JS aislado.
 // Permite ejecutar el startup delay exactamente una vez por usuario virtual.
 let hasStarted = false;
+
+/**
+ * Inicializa contadores de error en 0 para que siempre aparezcan en el resumen JSON de k6,
+ * incluso cuando la ejecución finaliza sin errores.
+ */
+export function setup() {
+  httpErrors.add(0);
+  connectionErrors.add(0);
+  invalidJsonErrors.add(0);
+  functionalValidationFailures.add(0);
+  return { initializedAt: new Date().toISOString() };
+}
 
 export default function () {
   if (!hasStarted) {
@@ -193,36 +211,53 @@ export default function () {
     timeout: '15s',
   });
 
-  // Detectar errores de conexión vs errores HTTP
-  const isConnectionError = res.status === 0 || (res.error_code !== undefined && res.error_code !== 0);
+  // Clasificación mutuamente excluyente de errores para evitar doble conteo:
+  // 1) connection_errors: fallo de red / timeout / DNS (status === 0 o error_code !== 0)
+  // 2) http_errors: respuesta HTTP de error recibida del servidor (status >= 400)
+  // 3) invalid_json_errors: status 200 pero cuerpo vacío o JSON inválido / no-objeto
+  // 4) functional_validation_failures: status 200 y JSON válido, pero campos faltantes o ID distinto
+  const isConnectionError = res.status === 0;
+  let parsedBody = null;
+  let isJsonValid = false;
+
   if (isConnectionError) {
     connectionErrors.add(1);
-  }
-  if (res.status >= 400 || res.status === 0) {
+  } else if (res.status >= 400) {
     httpErrors.add(1);
+  } else if (res.status === 200) {
+    if (res.body) {
+      try {
+        const candidate = res.json();
+        if (candidate !== null && typeof candidate === 'object' && !Array.isArray(candidate)) {
+          parsedBody = candidate;
+          isJsonValid = true;
+        }
+      } catch (_) {
+        parsedBody = null;
+      }
+    }
+    if (!isJsonValid) {
+      invalidJsonErrors.add(1);
+    }
   }
 
-  // Parseo seguro solo si hay cuerpo y status 200
-  let parsedBody = null;
-  if (res.status === 200 && res.body) {
-    try {
-      parsedBody = res.json();
-    } catch (_) {
-      parsedBody = null;
-    }
+  const hasRequiredFields =
+    isJsonValid &&
+    Object.prototype.hasOwnProperty.call(parsedBody, 'id') &&
+    Object.prototype.hasOwnProperty.call(parsedBody, 'title') &&
+    Object.prototype.hasOwnProperty.call(parsedBody, 'price');
+  const idMatches = isJsonValid && Number(parsedBody.id) === productId;
+
+  if (res.status === 200 && isJsonValid && (!hasRequiredFields || !idMatches)) {
+    functionalValidationFailures.add(1);
   }
 
   // 4, 5 y 6. Validar status code, formato esperado e ID retornado
   const checksPassed = check(res, {
     'status es 200': (r) => r.status === 200,
-    'respuesta es JSON válido': () => parsedBody !== null && typeof parsedBody === 'object',
-    'contiene campos obligatorios (id, title, price)': () =>
-      parsedBody !== null &&
-      Object.prototype.hasOwnProperty.call(parsedBody, 'id') &&
-      Object.prototype.hasOwnProperty.call(parsedBody, 'title') &&
-      Object.prototype.hasOwnProperty.call(parsedBody, 'price'),
-    'el ID retornado coincide con el solicitado': () =>
-      parsedBody !== null && Number(parsedBody.id) === productId,
+    'respuesta es JSON válido': () => isJsonValid,
+    'contiene campos obligatorios (id, title, price)': () => hasRequiredFields,
+    'el ID retornado coincide con el solicitado': () => idMatches,
   });
 
   // 7. Registrar métrica de éxito global de la solicitud
@@ -240,6 +275,15 @@ export function handleSummary(data) {
     metadata: {
       generatedAt: new Date().toISOString(),
       profile: TEST_PROFILE,
+      executor: TEST_PROFILE === 'load' ? 'ramping-vus' : 'per-vu-iterations',
+      smokeConfig: TEST_PROFILE === 'smoke' ? { vus: 2, iterationsPerVU: 2, expectedTotalIterations: 4 } : null,
+      loadProfileSpec: {
+        rampUp: '0 -> 100 VUs en 100s (1 VU/s)',
+        sustained: '100 VUs durante 25m (1500s)',
+        rampDown: '100 -> 0 VUs en 100s (1 VU/s)',
+        scheduledDuration: '28m20s (1700s)',
+        gracefulRampDown: '30s',
+      },
       baseUrl: BASE_URL,
       datasetPath: DATASET_PATH,
       datasetSize: productIds.length,

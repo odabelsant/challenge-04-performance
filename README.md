@@ -6,8 +6,8 @@ Solución profesional, reproducible y documentada de pruebas de rendimiento sobr
 
 ## 1. Requisitos
 
-- **Grafana k6** (`v0.47+` recomendado)
-- **Python 3.10+** (para `scripts/generate-report.py`; sin dependencias obligatorias externas gracias a generación SVG nativa, con soporte opcional para `matplotlib` si se desean PNG adicionales)
+- **Grafana k6** (`v2.4.0` verificado en macOS Apple Silicon `darwin/arm64`)
+- **Python 3.10+** (`3.14.4` verificado; `scripts/generate-report.py` usa únicamente librería estándar con generación SVG nativa, por lo que no requiere `requirements.txt` ni dependencias externas obligatorias; `matplotlib` es opcional solo si se desean PNG adicionales)
 - **Git**
 
 ## 2. Instalación de k6
@@ -77,7 +77,8 @@ Contiene los 19 identificadores enteros únicos del `1` al `19` bajo la clave `p
 | Variable | Por defecto | Descripción |
 |---|---|---|
 | `BASE_URL` | `https://fakestoreapi.com` | URL base del servicio bajo prueba. |
-| `TEST_PROFILE` | `smoke` | Perfil a ejecutar: `smoke` (2 VUs / 15s) o `load` (100 VUs / 28m 20s). |
+| `TEST_PROFILE` | `smoke` | Perfil a ejecutar: `smoke` (`per-vu-iterations`: 2 VUs × 2 iteraciones = 4 peticiones) o `load` (`ramping-vus`: 100 VUs / 28m 20s). |
+| `DATASET_PATH` | `../data/product-ids.json` | Ruta del dataset externo (permite pruebas negativas sin modificar el archivo oficial). |
 | `ALLOW_PUBLIC_LOAD` | `false` | Salvaguarda: debe ser `true` para permitir `load` contra `fakestoreapi.com`. |
 | `P95_THRESHOLD_MS` | *(vacío)* | Límite opcional en ms para `p(95)` de `http_req_duration`. |
 | `P99_THRESHOLD_MS` | *(vacío)* | Límite opcional en ms para `p(99)` de `http_req_duration`. |
@@ -88,10 +89,10 @@ Contiene los 19 identificadores enteros únicos del `1` al `19` bajo la clave `p
 
 ## 6. Ejecución del smoke test
 
-El smoke test valida conectividad, lectura del JSON, startup delay y checks funcionales con carga mínima (2 VUs durante 15s). **No sustituye una prueba de carga.**
+El smoke test utiliza el executor `per-vu-iterations` (`2 VUs × 2 iteraciones = 4 solicitudes totales`, `maxDuration: 60s`) para validar conectividad, lectura del JSON, startup delay único por VU y checks funcionales con tráfico mínimo. **No sustituye una prueba de carga ni debe extrapolarse a 100 VUs.**
 
 ```bash
-TEST_PROFILE=smoke k6 run scripts/products-load-test.js
+k6 run -e TEST_PROFILE=smoke scripts/products-load-test.js
 ```
 
 ---
@@ -104,11 +105,14 @@ Perfil obligatorio (`ramping-vus`):
 1. **Ramp-up:** `0 -> 100 VUs` en `100s` (1 VU/s).
 2. **Carga sostenida:** `100 VUs` constantes durante `25m`.
 3. **Ramp-down:** `100 -> 0 VUs` en `100s` (1 VU/s).
+4. **Cierre limpio (`gracefulRampDown`):** hasta `30s` adicionales si quedan iteraciones en curso al bajar los VUs.
 
 ```bash
-TEST_PROFILE=load \
-BASE_URL=https://tu-entorno-autorizado.local \
-k6 run --out json=results/raw-load.json scripts/products-load-test.js
+k6 run \
+  -e TEST_PROFILE=load \
+  -e BASE_URL=https://tu-entorno-autorizado.local \
+  --out json=results/raw-load.json \
+  scripts/products-load-test.js
 ```
 
 ---
@@ -161,5 +165,5 @@ python3 scripts/generate-report.py --summary results/summary-smoke.json
 - **Calidad:**
   - `request_success_rate`: porcentaje de peticiones con HTTP 200, JSON válido e ID coincidente.
   - `http_req_failed`: tasa de error HTTP reportada por k6.
-  - `http_errors` y `connection_errors`: conteo separado de errores de protocolo HTTP vs. fallos de red/conexión.
+  - `http_errors`, `connection_errors`, `invalid_json_errors` y `functional_validation_failures`: contadores mutuamente excluyentes inicializados en `0` durante `setup()` para evitar doble conteo y asegurar su presencia en el JSON.
   - `checks`: tasa de cumplimiento de aserciones funcionales.

@@ -35,7 +35,8 @@ Cuando `TEST_PROFILE=load`, el escenario `products_load_profile` utiliza el exec
 | **Carga sostenida** | `{ duration: '25m', target: 100 }` | Meseta constante con 100 VUs activos simultáneos. | 25 minutos (1500s) |
 | **Ramp-down** | `{ duration: '100s', target: 0 }` | Reducción lineal de 100 a 0 VUs (1 VU/segundo). | 100 segundos (1m 40s) |
 
-- **Duración total de etapas:** `100s + 1500s + 100s = 1700s` (**28 minutos y 20 segundos**), sin contar inicialización ni `gracefulRampDown`.
+- **Duración total de etapas:** `100s + 1500s + 100s = 1700s` (**28 minutos y 20 segundos**), sin contar inicialización.
+- **`gracefulRampDown`:** Configurado en `30s`. Si al reducir VUs (o al finalizar el escenario) todavía existe una iteración HTTP en curso, k6 le otorga hasta 30 segundos para completarse antes de interrumpirla; por ello, la duración real de pared puede superar ligeramente los `28m 20s` programados.
 
 ## 5. Startup delay aleatorio (una sola vez por VU)
 
@@ -75,9 +76,13 @@ Configurado con `summaryTrendStats: ['avg', 'min', 'med', 'p(50)', 'p(90)', 'p(9
 ### Calidad
 - `http_req_failed` (porcentaje de solicitudes fallidas).
 - `request_success_rate` (métrica personalizada: porcentaje de solicitudes con HTTP 200, JSON válido e ID coincidente).
-- `http_errors` (contador de respuestas con `status >= 400` o `status === 0`).
-- `connection_errors` (contador de fallos de red/conexión).
+- `http_errors` (contador mutuamente excluyente de respuestas con `status >= 400`).
+- `connection_errors` (contador mutuamente excluyente de fallos de red/conexión con `status === 0`).
+- `invalid_json_errors` (contador de respuestas HTTP 200 con cuerpo vacío o JSON inválido / no-objeto).
+- `functional_validation_failures` (contador de respuestas HTTP 200 con JSON válido pero campos faltantes o `id` distinto al solicitado).
 - `checks` (conteo y porcentaje de aserciones exitosas y fallidas).
+
+> Los 4 contadores de error se inicializan en `0` durante `setup()` para garantizar su presencia explícita en el JSON exportado incluso cuando no ocurre ningún fallo.
 
 ## 7. Thresholds vs. SLA
 

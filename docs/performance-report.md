@@ -1,30 +1,29 @@
 # Reporte Técnico de Performance
 
-> **ESTADO: PENDIENTE DE EJECUCIÓN**
->
-> Este documento es una plantilla oficial preparada para recibir resultados reales de Grafana k6. No contiene métricas simuladas ni gráficas inventadas. Una vez ejecutada la prueba contra un entorno autorizado, ejecuta:
-> `python3 scripts/generate-report.py --summary results/summary-load.json`
+> Generado automáticamente el `2026-12-20 05:23:44 UTC` a partir de datos reales en `results/summary-smoke.json`.
+
+> **ALCANCE:** Estos resultados corresponden exclusivamente al **smoke test controlado** (2 VUs × 2 iteraciones = 4 solicitudes). **NO representan ni deben extrapolarse** al perfil de carga completa (100 VUs durante 25 minutos).
 
 ## 1. Objetivo
 
-Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores del endpoint `GET /products/{ID}` bajo el perfil obligatorio de carga (ramp-up de 100s hasta 100 VUs, meseta de 25 minutos con 100 VUs, ramp-down de 100s hasta 0 VUs; duración total 28m 20s).
+Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores del endpoint `GET /products/{ID}` bajo el perfil `smoke`, utilizando datos externos reproducibles y métricas nativas de Grafana k6.
 
 ## 2. Servicio evaluado
 
-- **Endpoint:** `GET {BASE_URL}/products/{ID}`
-- **Referencia pública del desafío:** `https://fakestoreapi.com/products/{ID}`
-- **Entorno ejecutado:** PENDIENTE DE EJECUCIÓN
+- **URL base ejecutada:** `https://fakestoreapi.com`
+- **Endpoint:** `GET /products/{ID}`
+- **Perfil ejecutado:** `smoke` (`per-vu-iterations`)
+- **Fecha de ejecución registrada:** `2026-12-20T05:23:40.921Z`
 
 ## 3. Herramienta y versión
 
-- **Herramienta de carga:** Grafana k6 (versión: PENDIENTE DE EJECUCIÓN)
-- **Script:** `scripts/products-load-test.js`
-- **Generador de reporte:** `scripts/generate-report.py`
+- **Motor de carga:** Grafana k6 (resumen JSON exportado vía `handleSummary`).
+- **Procesamiento de reporte:** `scripts/generate-report.py` (Python 3.14.4, solo librería estándar; SVG nativo sin dependencias externas obligatorias).
 
 ## 4. Configuración del entorno
 
-- **Perfil:** `TEST_PROFILE=load` (o `smoke` para verificación inicial)
-- **Thresholds configurados:**
+- **Archivo de resumen fuente:** `results/summary-smoke.json`
+- **Thresholds configurados vs. criterios pendientes:**
 
 | Variable de entorno | Estado | Valor |
 |---|---|---|
@@ -34,75 +33,91 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 
 ## 5. Dataset
 
-- **Archivo:** `data/product-ids.json`
-- **Contenido:** 19 IDs enteros únicos del `1` al `19`.
-- **Mecanismo de carga:** `SharedArray` con validación de existencia, cantidad, unicidad, rango y tipo entero.
+- **Archivo:** `../data/product-ids.json`
+- **Cantidad de IDs cargados:** `19` (enteros únicos del 1 al 19 mediante `SharedArray`).
 
 ## 6. Perfil de carga
 
+### A. Perfil ejecutado en este reporte (`smoke`)
+- **Executor:** `per-vu-iterations`
+- **VUs máximos observados:** `2`
+- **Startup delay (`startup_delay_seconds`):** `2` registros (min `7.03 s`, avg `7.20 s`, max `7.37 s`).
+
+### B. Perfil obligatorio de carga completa (NO ejecutado contra servicio público)
 - **Executor:** `ramping-vus` (`startVUs: 0`)
-- **Etapa 1 (Ramp-up):** 0 -> 100 VUs en `100s` (1 VU/s).
-- **Etapa 2 (Carga sostenida):** 100 VUs constantes durante `25m`.
-- **Etapa 3 (Ramp-down):** 100 -> 0 VUs en `100s` (1 VU/s).
-- **Startup delay:** Espera aleatoria única por VU de 4 a 8 segundos antes de su primera petición.
+- **Ramp-up:** `0 -> 100 VUs` en `100s` (1 VU/s).
+- **Carga sostenida:** `100 VUs` durante `25m` (`1500s`).
+- **Ramp-down:** `100 -> 0 VUs` en `100s` (1 VU/s).
+- **Duración programada de etapas:** `28m 20s` (`1700s`), más hasta `30s` de `gracefulRampDown` si quedan iteraciones activas.
 
 ## 7. Resultados
 
-> **PENDIENTE DE EJECUCIÓN** — Ejecutar k6 y luego `scripts/generate-report.py` para poblar esta tabla con datos reales.
+### Métricas observadas
 
 | Categoría | Métrica | Valor observado |
 |---|---|---|
-| Carga | Total de solicitudes (`http_reqs`) | PENDIENTE |
-| Carga | Requests per second (`http_reqs.rate`) | PENDIENTE |
-| Carga | Iteraciones (`iterations`) | PENDIENTE |
-| Carga | VUs máximos (`vus_max`) | PENDIENTE |
-| Carga | Datos recibidos / enviados | PENDIENTE |
-| Calidad | Porcentaje de solicitudes exitosas | PENDIENTE |
-| Calidad | Porcentaje de errores (`http_req_failed`) | PENDIENTE |
-| Calidad | Errores HTTP / Errores de conexión | PENDIENTE |
-| Calidad | Checks exitosos y fallidos | PENDIENTE |
+| Carga | Total de solicitudes (`http_reqs`) | 4 |
+| Carga | Requests per second (`http_reqs.rate`) | 0.44 req/s |
+| Carga | Iteraciones (`iterations`) | 4 |
+| Carga | VUs máximos (`vus_max`) | 2 |
+| Startup | Registros `startup_delay_seconds` | 2 (esperado = VUs iniciados) |
+| Carga | Datos recibidos (`data_received`) | 11.92 KB |
+| Carga | Datos enviados (`data_sent`) | 3.60 KB |
+| Calidad | Solicitudes exitosas (`request_success_rate`) | 100.00% |
+| Calidad | Tasa de error HTTP (`http_req_failed`) | 0.00% |
+| Calidad | Errores HTTP (`status >= 400`) | 0 |
+| Calidad | Errores de conexión (`status === 0`) | 0 |
+| Calidad | Errores JSON inválido (`invalid_json_errors`) | 0 |
+| Calidad | Fallos funcionales (`functional_validation_failures`) | 0 |
+| Calidad | Checks exitosos / fallidos | 16 exitosos / 0 fallidos (100.00%) |
+
+### Gráficas generadas con datos reales
+
+- `results/latency-percentiles.svg`
+- `results/quality-summary.svg`
 
 ## 8. Análisis de latencia
 
-> **PENDIENTE DE EJECUCIÓN**
-
 | Estadístico | Valor observado (`http_req_duration`) |
 |---|---|
-| Average (`avg`) | PENDIENTE |
-| p50 (`p(50)`) | PENDIENTE |
-| p90 (`p(90)`) | PENDIENTE |
-| p95 (`p(95)`) | PENDIENTE |
-| p99 (`p(99)`) | PENDIENTE |
-| Máximo (`max`) | PENDIENTE |
+| Average (`avg`) | 285.81 ms |
+| Mediana / p50 (`p(50)`) | 229.23 ms |
+| p90 (`p(90)`) | 450.53 ms |
+| p95 (`p(95)`) | 490.08 ms |
+| p99 (`p(99)`) | 521.72 ms |
+| Máximo (`max`) | 529.63 ms |
 
 ## 9. Análisis de throughput
 
-PENDIENTE DE EJECUCIÓN. Se analizarán las peticiones por segundo (`http_reqs.rate`) y bytes transferidos por segundo una vez completada la corrida en entorno autorizado.
+- **Tasa promedio de solicitudes:** 0.44 req/s sobre 4 peticiones totales.
+- **Tráfico transferido:** 11.92 KB recibidos y 3.60 KB enviados.
 
 ## 10. Tasa de errores
 
-PENDIENTE DE EJECUCIÓN. Se desglosarán errores HTTP (`status >= 400`), errores de conexión (`status === 0` / `error_code`) y fallos de validación funcional (`checks`).
+- **Errores de conexión (`status === 0`):** 0
+- **Errores HTTP (`status >= 400`):** 0
+- **JSON inválido en HTTP 200:** 0
+- **Fallos de validación funcional (campos o ID):** 0
+- **Tasa `http_req_failed`:** 0.00%
 
 ## 11. Comportamiento durante la carga sostenida
 
-PENDIENTE DE EJECUCIÓN. Se evaluará la estabilidad de latencia y throughput durante los 25 minutos con 100 VUs activos.
+- **PENDIENTE DE EJECUCIÓN.** El smoke test actual solo verifica conectividad y contrato con 2 VUs y 2 iteraciones por VU; la estabilidad de 25 minutos con 100 VUs requiere un entorno autorizado.
 
 ## 12. Posibles cuellos de botella
 
-PENDIENTE DE EJECUCIÓN. Se identificarán una vez observada la relación entre latencia media, percentiles altos (`p95`, `p99`), throughput y errores del servidor bajo prueba.
+- Con solo 4 solicitudes en modo `smoke`, no es válido inferir cuellos de botella de saturación ni de concurrencia. La brecha `p(50)` vs `p(95)`/`p(99)` debe evaluarse durante la meseta de 100 VUs en un entorno autorizado.
 
 ## 13. Limitaciones
 
-- El endpoint de referencia (`fakestoreapi.com`) es un servicio público de terceros; no se debe generar carga sostenida de 100 VUs contra él sin autorización explícita.
-- En el entorno de desarrollo actual no se encuentra instalado el binario `k6`, por lo que la ejecución real queda diferida a un entorno con `k6` y autorización de red/infraestructura.
-- No existen SLAs definidos en el desafío; los thresholds son parametrizables mediante variables de entorno.
+- `https://fakestoreapi.com` es un servicio público de terceros; no se ejecuta carga sostenida de 100 VUs sin autorización explícita.
+- No se declara cumplimiento de SLA mientras `P95_THRESHOLD_MS`, `P99_THRESHOLD_MS` y `ERROR_RATE_THRESHOLD` permanezcan pendientes de definición.
 
 ## 14. Recomendaciones
 
-1. Ejecutar primero `TEST_PROFILE=smoke` para validar conectividad y contratos de respuesta.
-2. Apuntar `BASE_URL` a un entorno autorizado (QA/Staging/Mock controlado) antes de ejecutar `TEST_PROFILE=load`.
-3. Definir formalmente `P95_THRESHOLD_MS`, `P99_THRESHOLD_MS` y `ERROR_RATE_THRESHOLD` según objetivos de negocio.
+- Definir thresholds formales (`P95_THRESHOLD_MS`, `P99_THRESHOLD_MS`, `ERROR_RATE_THRESHOLD`) antes de integrar como gate de CI/CD.
+- Ejecutar `TEST_PROFILE=load` únicamente contra un entorno autorizado con telemetría de servidor (CPU, memoria, conexiones activas, tasa de errores).
 
 ## 15. Conclusión
 
-La arquitectura de pruebas, el dataset validado, el perfil `ramping-vus`, el startup delay único por VU y el generador automático de reportes están listos y verificados a nivel de código. La evaluación cuantitativa permanece **PENDIENTE DE EJECUCIÓN** hasta contar con una corrida real autorizada.
+- Los valores mostrados provienen exactamente de `results/summary-smoke.json` sin extrapolación ni datos ficticios.

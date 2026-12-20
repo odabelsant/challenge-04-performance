@@ -13,6 +13,7 @@ Características:
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import sys
 from datetime import datetime, timezone
@@ -89,8 +90,8 @@ def render_svg_bar_chart(
     lines = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         '<rect width="100%" height="100%" fill="#ffffff"/>',
-        f'<text x="{margin_left}" y="30" font-family="Arial, sans-serif" font-size="18" font-weight="bold" fill="#111827">{title}</text>',
-        f'<text x="{margin_left}" y="50" font-family="Arial, sans-serif" font-size="12" fill="#4b5563">{subtitle}</text>',
+        f'<text x="{margin_left}" y="30" font-family="Arial, sans-serif" font-size="18" font-weight="bold" fill="#111827">{html.escape(title)}</text>',
+        f'<text x="{margin_left}" y="50" font-family="Arial, sans-serif" font-size="12" fill="#4b5563">{html.escape(subtitle)}</text>',
         f'<line x1="{margin_left}" y1="{margin_top}" x2="{margin_left}" y2="{margin_top + plot_h}" stroke="#9ca3af" stroke-width="1"/>',
         f'<line x1="{margin_left}" y1="{margin_top + plot_h}" x2="{margin_left + plot_w}" y2="{margin_top + plot_h}" stroke="#9ca3af" stroke-width="1"/>',
     ]
@@ -117,7 +118,7 @@ def render_svg_bar_chart(
             f'<text x="{x_pos + bar_w / 2:.1f}" y="{y_pos - 6:.1f}" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="bold" fill="#111827">{val:.2f}{unit}</text>'
         )
         lines.append(
-            f'<text x="{x_pos + bar_w / 2:.1f}" y="{margin_top + plot_h + 20}" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#374151">{label}</text>'
+            f'<text x="{x_pos + bar_w / 2:.1f}" y="{margin_top + plot_h + 20}" text-anchor="middle" font-family="Arial, sans-serif" font-size="12" fill="#374151">{html.escape(label)}</text>'
         )
 
     lines.append("</svg>")
@@ -193,6 +194,9 @@ def build_report_markdown(
     req_success = get_metric_values(metrics, "request_success_rate")
     http_err = get_metric_values(metrics, "http_errors")
     conn_err = get_metric_values(metrics, "connection_errors")
+    json_err = get_metric_values(metrics, "invalid_json_errors")
+    func_err = get_metric_values(metrics, "functional_validation_failures")
+    startup = get_metric_values(metrics, "startup_delay_seconds")
 
     p50 = dur.get("p(50)", dur.get("med"))
     total_reqs = reqs.get("count", 0)
@@ -200,6 +204,7 @@ def build_report_markdown(
     total_iters = iters.get("count", 0)
     max_vus = vus_max.get("max", vus_max.get("value", vus.get("max")))
 
+    # En k6, http_req_failed.passes cuenta solicitudes FALLIDAS y fails cuenta solicitudes EXITOSAS.
     fail_rate = failed.get("rate")
     if fail_rate is None and failed.get("passes") is not None and failed.get("fails") is not None:
         total_f = failed["passes"] + failed["fails"]
@@ -233,9 +238,20 @@ def build_report_markdown(
             thresholds_rows.append(f"| `{key}` | {status} | No definido |")
     thresholds_table = "\n".join(thresholds_rows)
 
+    is_smoke = profile == "smoke"
+    scope_banner = (
+        "> **ALCANCE:** Estos resultados corresponden exclusivamente al **smoke test controlado** "
+        "(2 VUs × 2 iteraciones = 4 solicitudes). **NO representan ni deben extrapolarse** al perfil "
+        "de carga completa (100 VUs durante 25 minutos)."
+        if is_smoke
+        else "> **ALCANCE:** Resultados generados a partir del perfil `load` ejecutado contra el entorno configurado."
+    )
+
     return f"""# Reporte Técnico de Performance
 
 > Generado automáticamente el `{datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")}` a partir de datos reales en `{summary_path.as_posix()}`.
+
+{scope_banner}
 
 ## 1. Objetivo
 
@@ -245,13 +261,13 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 
 - **URL base ejecutada:** `{base_url}`
 - **Endpoint:** `GET /products/{{ID}}`
-- **Perfil ejecutado:** `{profile}`
+- **Perfil ejecutado:** `{profile}` (`{metadata.get("executor", "N/D")}`)
 - **Fecha de ejecución registrada:** `{generated_at}`
 
 ## 3. Herramienta y versión
 
 - **Motor de carga:** Grafana k6 (resumen JSON exportado vía `handleSummary`).
-- **Procesamiento de reporte:** `scripts/generate-report.py` (Python {sys.version.split()[0]}).
+- **Procesamiento de reporte:** `scripts/generate-report.py` (Python {sys.version.split()[0]}, solo librería estándar; SVG nativo sin dependencias externas obligatorias).
 
 ## 4. Configuración del entorno
 
@@ -269,9 +285,17 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 
 ## 6. Perfil de carga
 
-- **Perfil activo:** `{profile}`
-- **Startup delay:** Espera aleatoria única por VU entre 4 y 8 segundos antes de su primera solicitud.
+### A. Perfil ejecutado en este reporte (`{profile}`)
+- **Executor:** `{metadata.get("executor", "N/D")}`
 - **VUs máximos observados:** `{fmt_num(max_vus, 0)}`
+- **Startup delay (`startup_delay_seconds`):** `{int(startup.get("count", 0))}` registros (min `{fmt_num(startup.get("min"), 2, " s")}`, avg `{fmt_num(startup.get("avg"), 2, " s")}`, max `{fmt_num(startup.get("max"), 2, " s")}`).
+
+### B. Perfil obligatorio de carga completa (NO ejecutado contra servicio público)
+- **Executor:** `ramping-vus` (`startVUs: 0`)
+- **Ramp-up:** `0 -> 100 VUs` en `100s` (1 VU/s).
+- **Carga sostenida:** `100 VUs` durante `25m` (`1500s`).
+- **Ramp-down:** `100 -> 0 VUs` en `100s` (1 VU/s).
+- **Duración programada de etapas:** `28m 20s` (`1700s`), más hasta `30s` de `gracefulRampDown` si quedan iteraciones activas.
 
 ## 7. Resultados
 
@@ -283,12 +307,15 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 | Carga | Requests per second (`http_reqs.rate`) | {fmt_num(rps, 2, " req/s")} |
 | Carga | Iteraciones (`iterations`) | {int(total_iters)} |
 | Carga | VUs máximos (`vus_max`) | {fmt_num(max_vus, 0)} |
+| Startup | Registros `startup_delay_seconds` | {int(startup.get("count", 0))} (esperado = VUs iniciados) |
 | Carga | Datos recibidos (`data_received`) | {fmt_num(data_rx.get("count", 0) / 1024.0, 2, " KB")} |
 | Carga | Datos enviados (`data_sent`) | {fmt_num(data_tx.get("count", 0) / 1024.0, 2, " KB")} |
-| Calidad | Solicitudes exitosas | {fmt_num(success_pct, 2, "%")} |
+| Calidad | Solicitudes exitosas (`request_success_rate`) | {fmt_num(success_pct, 2, "%")} |
 | Calidad | Tasa de error HTTP (`http_req_failed`) | {fmt_num(fail_pct, 2, "%")} |
-| Calidad | Errores HTTP (`http_errors`) | {int(http_err.get("count", 0))} |
-| Calidad | Errores de conexión (`connection_errors`) | {int(conn_err.get("count", 0))} |
+| Calidad | Errores HTTP (`status >= 400`) | {int(http_err.get("count", 0))} |
+| Calidad | Errores de conexión (`status === 0`) | {int(conn_err.get("count", 0))} |
+| Calidad | Errores JSON inválido (`invalid_json_errors`) | {int(json_err.get("count", 0))} |
+| Calidad | Fallos funcionales (`functional_validation_failures`) | {int(func_err.get("count", 0))} |
 | Calidad | Checks exitosos / fallidos | {checks_pass} exitosos / {checks_fail} fallidos ({fmt_num(checks_rate, 2, "%")}) |
 
 ### Gráficas generadas con datos reales
@@ -313,31 +340,33 @@ Evaluar el comportamiento de latencia, throughput, estabilidad y tasa de errores
 
 ## 10. Tasa de errores
 
-- **Errores HTTP (`status >= 400` o `status == 0`):** {int(http_err.get("count", 0))}
-- **Errores de conexión:** {int(conn_err.get("count", 0))}
+- **Errores de conexión (`status === 0`):** {int(conn_err.get("count", 0))}
+- **Errores HTTP (`status >= 400`):** {int(http_err.get("count", 0))}
+- **JSON inválido en HTTP 200:** {int(json_err.get("count", 0))}
+- **Fallos de validación funcional (campos o ID):** {int(func_err.get("count", 0))}
 - **Tasa `http_req_failed`:** {fmt_num(fail_pct, 2, "%")}
 
 ## 11. Comportamiento durante la carga sostenida
 
-- Evaluado con los datos agregados del perfil `{profile}`. Para análisis temporal minuto a minuto durante la meseta de 25 minutos, complementar con exportación de series de tiempo (`--out json=...`).
+- {"**PENDIENTE DE EJECUCIÓN.** El smoke test actual solo verifica conectividad y contrato con 2 VUs y 2 iteraciones por VU; la estabilidad de 25 minutos con 100 VUs requiere un entorno autorizado." if is_smoke else "Evaluado con los datos agregados del perfil `load`. Complementar con `--out json=...` para análisis temporal minuto a minuto."}
 
 ## 12. Posibles cuellos de botella
 
-- Comparar la brecha entre `p(50)` ({fmt_num(p50, 2, " ms")}) y `p(95)`/`p(99)` ({fmt_num(dur.get("p(95)"), 2, " ms")} / {fmt_num(dur.get("p(99)"), 2, " ms")}) para detectar colas de espera, saturación de conexiones o limitación de tasa (rate limiting) en el servidor o red.
+- Con solo 4 solicitudes en modo `smoke`, no es válido inferir cuellos de botella de saturación ni de concurrencia. La brecha `p(50)` vs `p(95)`/`p(99)` debe evaluarse durante la meseta de 100 VUs en un entorno autorizado.
 
 ## 13. Limitaciones
 
-- Si la ejecución se realizó en modo `smoke`, los valores no representan capacidad bajo 100 VUs sostenidos.
-- No se declara cumplimiento de SLA mientras no existan thresholds formalmente aprobados por negocio/arquitectura.
+- `https://fakestoreapi.com` es un servicio público de terceros; no se ejecuta carga sostenida de 100 VUs sin autorización explícita.
+- No se declara cumplimiento de SLA mientras `P95_THRESHOLD_MS`, `P99_THRESHOLD_MS` y `ERROR_RATE_THRESHOLD` permanezcan pendientes de definición.
 
 ## 14. Recomendaciones
 
-- Definir thresholds formales (`P95_THRESHOLD_MS`, `P99_THRESHOLD_MS`, `ERROR_RATE_THRESHOLD`) antes de integrar en CI/CD.
-- Ejecutar la prueba completa exclusivamente contra un entorno autorizado con monitoreo de servidor (CPU, memoria, conexiones activas).
+- Definir thresholds formales (`P95_THRESHOLD_MS`, `P99_THRESHOLD_MS`, `ERROR_RATE_THRESHOLD`) antes de integrar como gate de CI/CD.
+- Ejecutar `TEST_PROFILE=load` únicamente contra un entorno autorizado con telemetría de servidor (CPU, memoria, conexiones activas, tasa de errores).
 
 ## 15. Conclusión
 
-- Los datos anteriores reflejan exactamente las métricas observadas en `{summary_path.as_posix()}` sin extrapolación ni valores simulados.
+- Los valores mostrados provienen exactamente de `{summary_path.as_posix()}` sin extrapolación ni datos ficticios.
 """
 
 
